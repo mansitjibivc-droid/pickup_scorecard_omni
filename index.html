@@ -43,7 +43,7 @@ tr:hover td{background:#f5f8ff}.gL{background:#fde8e6!important}.gN{background:#
 #app{display:none}
 </style></head><body>
 <header><h1>Pickup Scorecard: Breach Dashboard (Lifestyle + OMNI) v3</h1><span class="sp"></span><button id="reset" style="display:none">Upload new file</button></header>
-<nav id="nav"><span class="t on" data-p="ov">Overview</span><span class="t" data-p="sel">Seller Analysis</span><span class="t" data-p="ph">PH Analysis</span><span class="t" data-p="day">Daily Trend</span><span class="t" data-p="crit">Critical Sellers</span><span class="t" data-p="cl">Cluster Sellers</span><span class="t" data-p="drr">Low DRR</span><span class="t" data-p="ek">Ekart Pendency</span><span class="t" data-p="tp">3PL Pendency</span><span class="t" data-p="lnl">Large vs Non-Large</span></nav>
+<nav id="nav"><span class="t on" data-p="ov">Overview</span><span class="t" data-p="sel">Seller Analysis</span><span class="t" data-p="ph">PH Analysis</span><span class="t" data-p="day">Daily Trend</span><span class="t" data-p="crit">Critical Sellers</span><span class="t" data-p="drr">Low DRR</span><span class="t" data-p="ek">Ekart Pendency</span><span class="t" data-p="tp">3PL Pendency</span><span class="t" data-p="lnl">Large vs Non-Large</span></nav>
 <main>
 <div id="drop"><b style="font-size:15px">Upload pickup data CSV</b>
 <small>Drag and drop the order-level CSV, or a summary CSV made with aggregate_pickup_csv.py, or click to browse.<br>Large files (several GB) are read in a stream and can take several minutes. Keep this tab open.<br>Processed in your browser. Nothing is uploaded.</small>
@@ -232,7 +232,7 @@ function drawFilters(){
   $('clr').onclick=()=>{F={week:'',month:'',date:'',ph:'',type:'',large:'',bu:'',iss:'',omni:''};drawFilters();refresh()};
 }
 function refresh(){buildMask();draw()}
-function draw(){({ov:pOverview,sel:pSeller,crit:pCritical,ph:pPH,day:pDay,lnl:pLnl,cl:pCluster,drr:pDRR,ek:pEkart,tp:p3PL})[PAGE]()}
+function draw(){({ov:pOverview,sel:pSeller,crit:pCritical,ph:pPH,day:pDay,lnl:pLnl,drr:pDRR,ek:pEkart,tp:p3PL})[PAGE]()}
 const card=(l,v,c='')=>`<div class="card ${c}"><div class="l">${l}</div><div class="v">${v}</div></div>`;
 function keepFocus(){const q=$('q');if(!q)return;q.focus();q.setSelectionRange(q.value.length,q.value.length)}
 // ---- Overview ----
@@ -361,32 +361,13 @@ function distinctX(key,nk,pred,breachOnly){
   return out;
 }
 const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-Object.assign(S,{cl:{sort:'br',dir:-1,q:''},drr:{sort:'br',dir:-1,q:''},ek:{sort:'u',dir:-1,q:'',tab:'ph'},tp:{sort:'br',dir:-1,q:'',tab:'ph'}});
+Object.assign(S,{drr:{sort:'br',dir:-1,q:''},ek:{sort:'u',dir:-1,q:'',tab:'ph'},tp:{sort:'br',dir:-1,q:'',tab:'ph'}});
 // ---- Overview + OMNI ----
 function pOverview(){
   pOverview0();
   const D=DB,a=agg(D.omni,2),ds=distinct(D.omni,2,false),db=distinct(D.omni,2,true);
   const rows=[1,0].map(o=>({n:o?'OMNI':'Non-OMNI',base:a[o*M],br:a[o*M+1],bp:pn(a[o*M+1],a[o*M]),rb:a[o*M+2],re:a[o*M+3],lt:a[o*M+4],nl:a[o*M+5],sl:ds[o],bs:db[o]})).filter(r=>r.base>0);
   $('page').innerHTML+=`<div class="panel" style="margin-top:14px"><h3>OMNI vs Non-OMNI</h3>${table([{k:'n',h:'Channel',l:1},{k:'base',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:r=>r.bp.toFixed(1)+'%'},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'lt',h:'Large Breach'},{k:'nl',h:'Non-Large Breach'},{k:'sl',h:'Sellers'},{k:'bs',h:'Breach Sellers'}],rows)}</div>`;
-}
-// ---- Cluster Sellers ----
-function pCluster(){
-  const D=DB,st=S.cl,ids=new Set((store.get('clusterSellers','')).split(/[\s,;]+/).filter(Boolean));
-  let rows=sellerRows().filter(r=>ids.has(r.id));const q=st.q.toLowerCase();
-  if(q)rows=rows.filter(r=>r.id.toLowerCase().includes(q)||r.name.toLowerCase().includes(q));
-  sortRows(rows,st);attachPH(rows);
-  const t=rows.reduce((a,r)=>{a.tot+=r.tot;a.br+=r.br;a.b+=r.br>0?1:0;return a},{tot:0,br:0,b:0});
-  const cols=[{k:'id',h:'Seller ID',l:1,f:r=>esc(r.id)},{k:'name',h:'Seller name',l:1,f:nm,x:r=>r.name},{k:'om',h:'Channel',l:1},{k:'ph',h:'Top PH',l:1,f:r=>esc(r.ph)},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'days',h:'Breach Days'},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'}];
-  $('page').innerHTML=`<div class="cards">${card('Cluster sellers in list',fmt(ids.size))}${card('Found in data',fmt(rows.length))}${card('With breach',fmt(t.b),'r')}${card('Total units',fmt(t.tot))}${card('Breach units',fmt(t.br),'r')}${card('Breach %',pct(t.br,t.tot),'r')}</div>
-  <div class="panel" style="margin-bottom:14px"><h3>Cluster seller list</h3><div class="note">Your data has no cluster column, so paste the cluster seller IDs here (one per line or comma separated), or load them from a CSV. The list is saved in this browser only.</div>
-  <textarea id="cl_t" rows="4" style="width:100%;font-size:12px;padding:6px;border:1px solid #c5cfe3;border-radius:6px">${esc([...ids].join('\n'))}</textarea>
-  <div style="margin-top:8px;display:flex;gap:8px;align-items:center"><button class="b" id="cl_s">Save list</button><button class="b" id="cl_f">Load IDs from CSV/TXT file</button><input type="file" id="cl_file" accept=".csv,.txt" hidden></div></div>
-  <div class="filters"><input type="text" id="q" placeholder="Search seller..." value="${esc(st.q)}"><button class="b" id="ex">Export CSV</button></div>${table(cols,rows)}`;
-  $('cl_s').onclick=()=>{store.set('clusterSellers',$('cl_t').value);pCluster()};
-  $('cl_f').onclick=()=>$('cl_file').click();
-  $('cl_file').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(x=>{store.set('clusterSellers',(x.match(/[A-Za-z0-9]{12,20}/g)||[]).join('\n'));pCluster()})};
-  $('q').oninput=e=>{st.q=e.target.value;pCluster();keepFocus()};
-  $('ex').onclick=()=>exportCSV('cluster_sellers',cols,rows);bindTable('cl',pCluster);
 }
 // ---- Low DRR ----
 function pDRR(){
