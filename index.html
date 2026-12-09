@@ -33,7 +33,7 @@ tr:hover td{background:#f5f8ff}.gL{background:#fde8e6!important}.gN{background:#
 .note{font-size:11px;color:#6b7280;margin:6px 0}
 .hb{display:flex;align-items:center;gap:8px;margin:4px 0}.hb .n{width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hb .bar{flex:1;display:flex;height:16px;background:#f1f3f9;border-radius:3px;overflow:hidden}.hb .v{width:70px;text-align:right;color:#374151}
-.s1{background:#2F5496}.s2{background:#e08a00}.s3{background:#c0392b}.s4{background:#2e8b57}
+.s1{background:#2F5496}.s2{background:#e08a00}.s3{background:#c0392b}.s4{background:#2e8b57}.s5{background:#8e44ad}
 .vbars{display:flex;align-items:flex-end;gap:4px;height:190px;border-bottom:1px solid #cfd6e6;padding-top:6px;overflow-x:auto}
 .vb{flex:1;min-width:26px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
 .vb div.st{width:100%;display:flex;flex-direction:column;justify-content:flex-end}
@@ -43,7 +43,7 @@ tr:hover td{background:#f5f8ff}.gL{background:#fde8e6!important}.gN{background:#
 #app{display:none}
 </style></head><body>
 <header><h1>Pickup Scorecard: Breach Dashboard (Lifestyle + OMNI) v3</h1><span class="sp"></span><button id="reset" style="display:none">Upload new file</button></header>
-<nav id="nav"><span class="t on" data-p="ov">Overview</span><span class="t" data-p="sel">Seller Analysis</span><span class="t" data-p="ph">PH Analysis</span><span class="t" data-p="day">Daily Trend</span><span class="t" data-p="crit">Critical Sellers</span><span class="t" data-p="drr">Low DRR</span><span class="t" data-p="ek">Ekart Pendency</span><span class="t" data-p="tp">3PL Pendency</span><span class="t" data-p="lnl">Large vs Non-Large</span></nav>
+<nav id="nav"><span class="t on" data-p="ov">Overview</span><span class="t" data-p="sel">Seller Analysis</span><span class="t" data-p="ph">PH Analysis</span><span class="t" data-p="day">Daily Trend</span><span class="t" data-p="crit">Critical Sellers</span><span class="t" data-p="drr">Low DRR</span><span class="t" data-p="hs">Handshake &amp; DDNP</span><span class="t" data-p="ek">Ekart Pendency</span><span class="t" data-p="tp">3PL Pendency</span><span class="t" data-p="lnl">Large vs Non-Large</span></nav>
 <main>
 <div id="drop"><b style="font-size:15px">Upload pickup data CSV</b>
 <small>Drag and drop the order-level CSV, or a summary CSV made with aggregate_pickup_csv.py, or click to browse.<br>Large files (several GB) are read in a stream and can take several minutes. Keep this tab open.<br>Processed in your browser. Nothing is uploaded.</small>
@@ -71,25 +71,25 @@ class Dict{constructor(){this.m=new Map();this.v=[]}
   id(s){let i=this.m.get(s);if(i===undefined){i=this.v.length;this.m.set(s,i);this.v.push(s)}return i}}
 // status class: 0 = RBND (reserved), 1 = Reattempt (dispatched), 2 = other non-cancelled, 3 = cancelled
 function statusClass(s){s=(s||'').trim().toLowerCase();if(s==='reserved')return 0;if(s==='dispatched')return 1;if(s.indexOf('cancel')>=0)return 3;return 2}
-const CLS_NAME={rbnd:0,reserved:0,reattempt:1,dispatched:1,other:2,cancelled:3,canceled:3};
+const CLS_NAME={rbnd:0,reserved:0,reattempt:1,delay:2,'delay dispatch':2,other:3,cancelled:4,canceled:4};
 async function loadData(stream,onProgress,totalBytes){
   const reader=stream.getReader(),dec=new TextDecoder('utf-8');
   const D={date:new Dict(),seller:new Dict(),ph:new Dict(),bu:new Dict()};
-  const C={date:new Col(Uint8Array),seller:new Col(Uint32Array),ph:new Col(Uint16Array),bu:new Col(Uint8Array),large:new Col(Uint8Array),cls:new Col(Uint8Array),iss:new Col(Uint8Array),omni:new Col(Uint8Array),lg:new Col(Uint8Array),pc:new Col(Uint8Array),units:new Col(Float64Array)};
+  const C={date:new Col(Uint8Array),seller:new Col(Uint32Array),ph:new Col(Uint16Array),bu:new Col(Uint8Array),large:new Col(Uint8Array),cls:new Col(Uint8Array),iss:new Col(Uint8Array),omni:new Col(Uint8Array),lg:new Col(Uint8Array),pc:new Col(Uint8Array),hs:new Col(Uint8Array),dd:new Col(Float64Array),units:new Col(Float64Array)};
   const cellMap=new Map();
   const P2=[1,128,128*1048576,128*1048576*2048,128*1048576*2048*4,128*1048576*2048*4*2,128*1048576*2048*4*2*4];
   let buf='',idx=null,header=null,bytes=0,mode='',rows=0,t0=Date.now();
   const rawNeed=['dispatch_expected_date','fulfill_item_unit_status','seller_id','large_ph_name','ekl_nonlarge_ph_name','large_flag','business_unit','units','MP_Comments'];
   const sumNeed=['dispatch_expected_date','seller_id','ph_name','large_flag','business_unit','status_class','issue_type','units'];
   const blank=s=>(s||'').trim()||'(blank)';
-  function addCell(d,s,ph,bu,large,cls,iss,u,omni,lg,pc){
+  function addCell(d,s,ph,bu,large,cls,iss,u,omni,lg,pc,hs,dd){
     if(d>=128)throw new Error('More than 128 distinct dates in the file; filter the data to one month.');
     if(s>=1048576||ph>=2048||bu>=4)throw new Error('Too many sellers / PHs / BUs for this dashboard.');
     // key = (((((d*2^20+s)*2^11+ph)*4+bu)*2+large)*4+cls)*2+iss
-    const key=((((((((d*1048576+s)*2048+ph)*4+bu)*2+large)*4+cls)*2+iss)*2+omni)*4+lg)*2+pc;
+    const key=(((((((((d*1048576+s)*2048+ph)*4+bu)*2+large)*8+cls)*2+iss)*2+omni)*4+lg)*2+pc)*4+hs;
     const j=cellMap.get(key);
-    if(j===undefined){cellMap.set(key,C.units.n);C.date.push(d);C.seller.push(s);C.ph.push(ph);C.bu.push(bu);C.large.push(large);C.cls.push(cls);C.iss.push(iss);C.omni.push(omni);C.lg.push(lg);C.pc.push(pc);C.units.push(u)}
-    else C.units.a[j]+=u;
+    if(j===undefined){cellMap.set(key,C.units.n);C.date.push(d);C.seller.push(s);C.ph.push(ph);C.bu.push(bu);C.large.push(large);C.cls.push(cls);C.iss.push(iss);C.omni.push(omni);C.lg.push(lg);C.pc.push(pc);C.hs.push(hs);C.dd.push(dd);C.units.push(u)}
+    else{C.units.a[j]+=u;C.dd.a[j]+=dd}
   }
   function handle(line){
     if(line==='')return;
@@ -101,7 +101,7 @@ async function loadData(stream,onProgress,totalBytes){
       return}
     const f=parseLine(line);rows++;
     if(mode==='raw'){
-      const cls=statusClass(f[idx.fulfill_item_unit_status]);
+      const stl=(f[idx.fulfill_item_unit_status]||'').trim().toLowerCase();
       const large=(f[idx.large_flag]||'').trim().toLowerCase()==='large'?1:0;
       const ph=large?f[idx.large_ph_name]:f[idx.ekl_nonlarge_ph_name];
       const mc=(f[idx.MP_Comments]||'').toLowerCase();
@@ -111,16 +111,19 @@ async function loadData(stream,onProgress,totalBytes){
       const lg=lt==='LM3P'?1:lt==='E2E3P'?2:0;
       const mps=idx.mp_status!==undefined?(f[idx.mp_status]||'').trim().toLowerCase():'';
       const hol=idx.seller_holiday_flag!==undefined?(f[idx.seller_holiday_flag]||'').trim():'';
-      const pc=(cls===1&&(mps==='created'||mps==='out_for_pickup')&&hol===''&&iss===0)?1:0;
-      addCell(D.date.id((f[idx.dispatch_expected_date]||'').trim().slice(0,10)),D.seller.id(blank(f[idx.seller_id])),D.ph.id(blank(ph)),D.bu.id(blank(f[idx.business_unit])),large,cls,iss,parseFloat(f[idx.units])||0,omni,lg,pc);
+      const cls=stl==='reserved'?0:(stl==='dispatched'&&mps==='pickup_reattempt'&&iss===1)?1:stl.indexOf('cancel')>=0?4:3;
+      const pc=(stl==='dispatched'&&(mps==='created'||mps==='out_for_pickup')&&hol===''&&iss===0)?1:0;
+      addCell(D.date.id((f[idx.dispatch_expected_date]||'').trim().slice(0,10)),D.seller.id(blank(f[idx.seller_id])),D.ph.id(blank(ph)),D.bu.id(blank(f[idx.business_unit])),large,cls,iss,parseFloat(f[idx.units])||0,omni,lg,pc,0,0);
     }else{
-      const cn=(f[idx.status_class]||'').trim().toLowerCase();const cls=cn in CLS_NAME?CLS_NAME[cn]:2;
+      const cn=(f[idx.status_class]||'').trim().toLowerCase();const cls=cn in CLS_NAME?CLS_NAME[cn]:3;
       const it=(f[idx.issue_type]||'').trim().toLowerCase();
       addCell(D.date.id((f[idx.dispatch_expected_date]||'').trim().slice(0,10)),D.seller.id(blank(f[idx.seller_id])),D.ph.id(blank(f[idx.ph_name])),D.bu.id(blank(f[idx.business_unit])),
         (f[idx.large_flag]||'').trim().toLowerCase()==='large'?1:0,cls,it.indexOf('seller')>=0?1:0,parseFloat(f[idx.units])||0,
         idx.omni_flag!==undefined&&(f[idx.omni_flag]||'').trim().toUpperCase()==='OMNI'?1:0,
         idx.logistics_type!==undefined?({lm3p:1,e2e3p:2}[(f[idx.logistics_type]||'').trim().toLowerCase()]||0):0,
-        idx.pickup_pending!==undefined&&(f[idx.pickup_pending]||'').trim()==='1'?1:0);
+        idx.pickup_pending!==undefined&&(f[idx.pickup_pending]||'').trim()==='1'?1:0,
+        idx.hs_status!==undefined?({'not ready (seller)':1,'not picked (ekart)':2,'no pickup trip':3}[(f[idx.hs_status]||'').trim().toLowerCase()]||0):0,
+        idx.ddnp_units!==undefined?(parseFloat(f[idx.ddnp_units])||0):0);
     }
   }
   for(;;){const {done,value}=await reader.read();if(done)break;
@@ -140,7 +143,7 @@ async function loadData(stream,onProgress,totalBytes){
   const isoWeek=s=>{const d=new Date(s+'T00:00:00Z');if(isNaN(d))return 0;const t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()));
     const dn=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-dn);const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y0)/864e5+1)/7)};
   return {mode,rows,n:dc.length,dates,weeks:dates.map(isoWeek),months:dates.map(d=>d.slice(0,7)),
-    date:dc,seller:C.seller.done(),ph:C.ph.done(),bu:C.bu.done(),large:C.large.done(),cls:C.cls.done(),iss:C.iss.done(),omni:C.omni.done(),lg:C.lg.done(),pc:C.pc.done(),units:C.units.done(),
+    date:dc,seller:C.seller.done(),ph:C.ph.done(),bu:C.bu.done(),large:C.large.done(),cls:C.cls.done(),iss:C.iss.done(),omni:C.omni.done(),lg:C.lg.done(),pc:C.pc.done(),hs:C.hs.done(),dd:C.dd.done(),units:C.units.done(),
     sellers:D.seller.v,phs:D.ph.v,bus:D.bu.v};
 }
 // ===== UI =====
@@ -150,25 +153,25 @@ const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const fmt=n=>typeof n==='number'?Math.round(n).toLocaleString('en-IN'):(n==null?'':esc(n));
 const pct=(a,b)=>b?(a/b*100).toFixed(1)+'%':'0.0%';
 const pn=(a,b)=>b?a/b*100:0;
-const M=14; // 0 base,1 breach,2 rbnd,3 reat,4 breachLarge,5 breachNonLarge,6 lr,7 la,8 nr,9 na,10 sellerIssue,11 ekartIssue,12 baseLarge,13 baseNonLarge
+const M=18; // 0 base,1 breach,2 rbnd,3 reat,4 breachLarge,5 breachNonLarge,6 lr,7 la,8 nr,9 na,10 sellerIssue,11 ekartIssue,12 baseLarge,13 baseNonLarge
 function buildMask(){
   const D=DB,n=D.n;MASK=new Uint8Array(n);
-  const wk=F.week!==''?+F.week:-1,mo=F.month,dt=F.date!==''?+F.date:-1,ph=F.ph!==''?+F.ph:-1,lg=F.large!==''?+F.large:-1,bu=F.bu!==''?+F.bu:-1,is=F.iss!==''?+F.iss:-1,om=F.omni!==''?+F.omni:-1;
+  const wk=F.week!==''?+F.week:-1,mo=F.month,dt=F.date!==''?+F.date:-1,ph=F.ph!==''?+F.ph:-1,lg=F.large!==''?+F.large:-1,bu=F.bu!==''?+F.bu:-1,is=F.iss!==''?+F.iss:-1,om=F.omni!==''?+F.omni:-1,hf=F.hs!==''?+F.hs:-1;
   TF=F.type!==''?+F.type:-1;
   for(let i=0;i<n;i++){
-    if(D.cls[i]===3)continue;
+    if(D.cls[i]===4)continue;
     const d=D.date[i];
     if(wk>=0&&D.weeks[d]!==wk)continue; if(mo&&D.months[d]!==mo)continue; if(dt>=0&&d!==dt)continue;
-    if(ph>=0&&D.ph[i]!==ph)continue; if(lg>=0&&D.large[i]!==lg)continue; if(bu>=0&&D.bu[i]!==bu)continue; if(is>=0&&D.iss[i]!==is)continue; if(om>=0&&D.omni[i]!==om)continue;
+    if(ph>=0&&D.ph[i]!==ph)continue; if(lg>=0&&D.large[i]!==lg)continue; if(bu>=0&&D.bu[i]!==bu)continue; if(is>=0&&D.iss[i]!==is)continue; if(om>=0&&D.omni[i]!==om)continue; if(hf>=0&&D.hs[i]!==hf)continue;
     MASK[i]=1;}
 }
-const isBreach=c=>c<2&&(TF<0||c===TF);
+const isBreach=c=>c<3&&(TF<0||c===TF);
 function agg(key,nk){
   const D=DB,acc=new Float64Array((key?nk:1)*M);
   for(let i=0;i<D.n;i++){ if(!MASK[i])continue;
     const b=(key?key[i]:0)*M,u=D.units[i],c=D.cls[i],l=D.large[i];
     acc[b]+=u;acc[b+(l?12:13)]+=u;
-    if(isBreach(c)){acc[b+1]+=u;acc[b+2+c]+=u;acc[b+(l?4:5)]+=u;acc[b+6+(l?0:2)+c]+=u;acc[b+(D.iss[i]?10:11)]+=u}}
+    if(isBreach(c)){acc[b+1]+=u;if(c===2)acc[b+15]+=u;else acc[b+2+c]+=u;acc[b+(l?4:5)]+=u;if(c===2)acc[b+(l?16:17)]+=u;else acc[b+6+(l?0:2)+c]+=u;acc[b+(D.iss[i]?10:11)]+=u;acc[b+14]+=D.dd[i]}}
   return acc;
 }
 function distinct(key,nk,breachOnly){
@@ -222,17 +225,18 @@ function drawFilters(){
   <select data-f="month">${opt(months,F.month,'All Months')}</select>
   <select data-f="date">${opt(dates,F.date,'All Dates')}</select>
   <select data-f="ph">${opt(phs,F.ph,'All PHs')}</select>
-  <select data-f="type">${opt([[0,'RBND Breach'],[1,'Reattempt Breach']],F.type,'All Breach Types')}</select>
+  <select data-f="type">${opt([[0,'RBND Breach'],[1,'Reattempt Breach'],[2,'Delay dispatch']],F.type,'All Breach Types')}</select>
   <select data-f="large">${opt([[1,'Large'],[0,'Non-Large']],F.large,'Large + Non-Large')}</select>
   <select data-f="bu">${opt(bus,F.bu,'All BUs')}</select>
   <select data-f="iss">${opt([[1,'Seller Issue'],[0,'Ekart Issue']],F.iss,'All Issue Types')}</select>
+  <select data-f="hs">${opt([[0,'Picked'],[1,'Not ready (seller)'],[2,'Not picked (Ekart)'],[3,'No pickup trip']],F.hs,'All Handshake Status')}</select>
   <select data-f="omni">${opt([[1,'OMNI'],[0,'Non-OMNI']],F.omni,'All Channels (OMNI + Non-OMNI)')}</select>
   <button class="b" id="clr">Clear</button>`;
   document.querySelectorAll('#filters select').forEach(s=>s.onchange=()=>{F[s.dataset.f]=s.value;refresh()});
-  $('clr').onclick=()=>{F={week:'',month:'',date:'',ph:'',type:'',large:'',bu:'',iss:'',omni:''};drawFilters();refresh()};
+  $('clr').onclick=()=>{F={week:'',month:'',date:'',ph:'',type:'',large:'',bu:'',iss:'',omni:'',hs:''};drawFilters();refresh()};
 }
 function refresh(){buildMask();draw()}
-function draw(){({ov:pOverview,sel:pSeller,crit:pCritical,ph:pPH,day:pDay,lnl:pLnl,drr:pDRR,ek:pEkart,tp:p3PL})[PAGE]()}
+function draw(){({ov:pOverview,sel:pSeller,crit:pCritical,ph:pPH,day:pDay,lnl:pLnl,drr:pDRR,ek:pEkart,tp:p3PL,hs:pHS})[PAGE]()}
 const card=(l,v,c='')=>`<div class="card ${c}"><div class="l">${l}</div><div class="v">${v}</div></div>`;
 function keepFocus(){const q=$('q');if(!q)return;q.focus();q.setSelectionRange(q.value.length,q.value.length)}
 // ---- Overview ----
@@ -241,12 +245,12 @@ function pOverview0(){
   let crit=0;for(let s=0;s<days.length;s++){if(days[s]>=15)crit++;}
   const ph=agg(D.ph,D.phs.length),sl=agg(D.seller,D.sellers.length),bu=agg(D.bu,D.bus.length),bus=distinct(D.bu,D.bus.length,false),bub=distinct(D.bu,D.bus.length,true);
   const top=(a,names,n)=>[...names.keys()].map(i=>({i,tot:a[i*M+1]})).filter(x=>x.tot>0).sort((x,y)=>y.tot-x.tot).slice(0,n);
-  const phItems=top(ph,D.phs,15).map(x=>({n:D.phs[x.i],vals:[ph[x.i*M+2],ph[x.i*M+3]]}));
-  const slItems=top(sl,D.sellers,15).map(x=>{const id=D.sellers[x.i],nm=sname(id);return {n:(nm?nm+' · ':'')+id,vals:[sl[x.i*M+2],sl[x.i*M+3]]}});
-  $('page').innerHTML=`<div class="cards">${card('Total sellers',fmt(ts))}${card('Breached sellers',fmt(bs),'r')}${card('Total units (non-cancelled)',fmt(t[0]))}${card('Breach units',fmt(t[1]),'r')}${card('Breach %',pct(t[1],t[0]),'r')}${card('RBND units (reserved)',fmt(t[2]),'o')}${card('Reattempt units (dispatched)',fmt(t[3]),'o')}${card('Large breach units',fmt(t[4]),'r')}${card('Non-Large breach units',fmt(t[5]),'g')}${card('Critical sellers (breach 15+ days)',fmt(crit),'r')}</div>
-  <div class="grid2"><div class="panel"><h3>Top 15 PHs by breach units</h3><div class="legend"><span><i class="s1"></i>RBND</span><span><i class="s2"></i>Reattempt</span></div>${hbar(phItems,['s1','s2'])}</div>
-  <div class="panel"><h3>Breach by type</h3>${donut([['RBND',t[2],'#2F5496'],['Reattempt',t[3],'#e08a00']])}<h3 style="margin-top:18px">Large vs Non-Large breach</h3>${donut([['Large',t[4],'#c0392b'],['Non-Large',t[5],'#2e8b57']])}</div></div>
-  <div class="grid2"><div class="panel"><h3>Top 15 breached sellers</h3><div class="legend"><span><i class="s1"></i>RBND</span><span><i class="s2"></i>Reattempt</span></div>${hbar(slItems,['s1','s2'])}</div>
+  const phItems=top(ph,D.phs,15).map(x=>({n:D.phs[x.i],vals:[ph[x.i*M+2],ph[x.i*M+3],ph[x.i*M+15]]}));
+  const slItems=top(sl,D.sellers,15).map(x=>{const id=D.sellers[x.i],nm=sname(id);return {n:(nm?nm+' · ':'')+id,vals:[sl[x.i*M+2],sl[x.i*M+3],sl[x.i*M+15]]}});
+  $('page').innerHTML=`<div class="cards">${card('Total sellers',fmt(ts))}${card('Breached sellers',fmt(bs),'r')}${card('Total units (non-cancelled)',fmt(t[0]))}${card('Breach units',fmt(t[1]),'r')}${card('Breach %',pct(t[1],t[0]),'r')}${card('RBND Breach units',fmt(t[2]),'o')}${card('Reattempt Breach units',fmt(t[3]),'o')}${card('Delay dispatch units',fmt(t[15]),'o')}${card('Large breach units',fmt(t[4]),'r')}${card('Non-Large breach units',fmt(t[5]),'g')}${card('Critical sellers (breach 15+ days)',fmt(crit),'r')}${card('DDNP units (est.)',fmt(t[14]),'r')}${card('DDNP % of breach',pct(t[14],t[1]),'r')}</div>
+  <div class="grid2"><div class="panel"><h3>Top 15 PHs by breach units</h3><div class="legend"><span><i class="s1"></i>RBND</span><span><i class="s2"></i>Reattempt</span><span><i class="s5"></i>Delay dispatch</span></div>${hbar(phItems,['s1','s2','s5'])}</div>
+  <div class="panel"><h3>Breach by type</h3>${donut([['RBND',t[2],'#2F5496'],['Reattempt',t[3],'#e08a00'],['Delay dispatch',t[15],'#8e44ad']])}<h3 style="margin-top:18px">Large vs Non-Large breach</h3>${donut([['Large',t[4],'#c0392b'],['Non-Large',t[5],'#2e8b57']])}</div></div>
+  <div class="grid2"><div class="panel"><h3>Top 15 breached sellers</h3><div class="legend"><span><i class="s1"></i>RBND</span><span><i class="s2"></i>Reattempt</span><span><i class="s5"></i>Delay dispatch</span></div>${hbar(slItems,['s1','s2','s5'])}</div>
   <div class="panel"><h3>BU level summary</h3>${table([{k:'n',h:'Business Unit',l:1,f:r=>esc(r.n)},{k:'base',h:'Base Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:r=>r.bp.toFixed(1)+'%'},{k:'sl',h:'Sellers'},{k:'bs',h:'Breach Sellers'}],
     [...D.bus.keys()].filter(i=>bu[i*M]>0).map(i=>({n:D.bus[i],base:bu[i*M],br:bu[i*M+1],bp:pn(bu[i*M+1],bu[i*M]),sl:bus[i],bs:bub[i]})))}</div></div>`;
 }
@@ -254,7 +258,7 @@ function pOverview0(){
 function sellerRows(){
   const D=DB,a=agg(D.seller,D.sellers.length),days=sellerDays(),m=SM(),rows=[];
   for(let s=0;s<D.sellers.length;s++){ if(a[s*M]<=0)continue; const id=D.sellers[s],mp=m[id]||[],bp=pn(a[s*M+1],a[s*M]);
-    rows.push({s,id,name:mp[0]||'',bu:mp[1]||'',sc:mp[2]||'',owner:mp[3]||'',am:mp[4]||'',tot:a[s*M],br:a[s*M+1],bp,rb:a[s*M+2],re:a[s*M+3],lg:a[s*M+4],nl:a[s*M+5],si:a[s*M+10],ei:a[s*M+11],days:days[s],sev:sev(days[s])[0],sev2:a[s*M+1]>0?sev2(bp)[0]:'-',ph:'',om:DB.sellerOmni[s]?'OMNI':'Non-OMNI'});}
+    rows.push({s,id,name:mp[0]||'',bu:mp[1]||'',sc:mp[2]||'',owner:mp[3]||'',am:mp[4]||'',tot:a[s*M],br:a[s*M+1],bp,rb:a[s*M+2],re:a[s*M+3],lg:a[s*M+4],nl:a[s*M+5],dd:a[s*M+14],dl:a[s*M+15],si:a[s*M+10],ei:a[s*M+11],days:days[s],sev:sev(days[s])[0],sev2:a[s*M+1]>0?sev2(bp)[0]:'-',ph:'',om:DB.sellerOmni[s]?'OMNI':'Non-OMNI'});}
   return rows;
 }
 function attachPH(rows){
@@ -266,7 +270,7 @@ function attachPH(rows){
 const nm=r=>r.name?esc(r.name):'<span style="color:#9ca3af">(not in mapping)</span>';
 const bpf=r=>r.bp.toFixed(1)+'%';
 const SELCOLS=[{k:'id',h:'Seller ID',l:1,f:r=>esc(r.id)},{k:'name',h:'Seller name',l:1,f:nm,x:r=>r.name},{k:'om',h:'Channel',l:1},{k:'bu',h:'BU',l:1,f:r=>esc(r.bu)},{k:'sc',h:'SC',l:1,f:r=>esc(r.sc)},{k:'owner',h:'Owner',l:1,f:r=>esc(r.owner)},{k:'am',h:'AM',l:1,f:r=>esc(r.am)},{k:'ph',h:'Top PH',l:1,f:r=>esc(r.ph)},
- {k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'days',h:'Breach Days'},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'si',h:'Seller Issue'},{k:'ei',h:'Ekart Issue'},{k:'sev',h:'Severity',f:r=>{const s=sev(r.days);return `<span class="sev ${s[1]}">${s[0]}</span>`},x:r=>r.sev}];
+ {k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'dd',h:'DDNP (est.)'},{k:'days',h:'Breach Days'},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'dl',h:'Delay dispatch'},{k:'si',h:'Seller Issue'},{k:'ei',h:'Ekart Issue'},{k:'sev',h:'Severity',f:r=>{const s=sev(r.days);return `<span class="sev ${s[1]}">${s[0]}</span>`},x:r=>r.sev}];
 function pSeller(){
   const st=S.sel;let rows=sellerRows();const q=st.q.toLowerCase();
   if(st.has==='1')rows=rows.filter(r=>r.br>0);
@@ -278,7 +282,7 @@ function pSeller(){
   <div class="filters"><input type="text" id="q" placeholder="Search seller ID, name, AM, owner..." value="${esc(st.q)}" style="width:280px">
   <select id="hs"><option value="1"${st.has==='1'?' selected':''}>Breached sellers only</option><option value=""${st.has===''?' selected':''}>All sellers</option></select>
   <select id="sv"><option value="">All Severities</option>${['Critical','Moderate','Low'].map(x=>`<option${st.sev===x?' selected':''}>${x}</option>`).join('')}</select>
-  <button class="b" id="ex">Export CSV</button><span class="note">Severity by breach days: Critical 15+, Moderate 8-14, Low 1-7. Breach % = breach units / non-cancelled units.</span></div>
+  <button class="b" id="ex">Export CSV</button><span class="note">Severity by breach days: Critical 15+, Moderate 8-14, Low 1-7. An OTC-validated pickup for the same seller and date clears the breach. Breach % = breach units / non-cancelled units.</span></div>
   ${table(SELCOLS,shown)}<div class="note">${rows.length>500?`Showing top 500 of ${fmt(rows.length)}. Use search or Export CSV for all (Top PH filled for the first 5,000 rows only).`:''}</div>`;
   $('q').oninput=e=>{st.q=e.target.value;clearTimeout(window.__t);window.__t=setTimeout(()=>{pSeller();keepFocus()},250)};
   $('hs').onchange=e=>{st.has=e.target.value;pSeller()};$('sv').onchange=e=>{st.sev=e.target.value;pSeller()};
@@ -291,7 +295,7 @@ function pCritical(){
   if(q)rows=rows.filter(r=>r.id.toLowerCase().includes(q)||r.name.toLowerCase().includes(q));
   if(st.sev)rows=rows.filter(r=>r.sev2===st.sev);
   sortRows(rows,st);const shown=rows.slice(0,500);attachPH(shown);
-  const cols=[{k:'id',h:'Seller ID',l:1,f:r=>esc(r.id)},{k:'name',h:'Seller name',l:1,f:nm,x:r=>r.name},{k:'ph',h:'Top PH',l:1,f:r=>esc(r.ph)},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'days',h:'Breach Days'},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'sev2',h:'Severity',f:r=>{const s=sev2(r.bp);return `<span class="sev ${s[1]}">${s[0]}</span>`}}];
+  const cols=[{k:'id',h:'Seller ID',l:1,f:r=>esc(r.id)},{k:'name',h:'Seller name',l:1,f:nm,x:r=>r.name},{k:'ph',h:'Top PH',l:1,f:r=>esc(r.ph)},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'dd',h:'DDNP (est.)'},{k:'days',h:'Breach Days'},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'sev2',h:'Severity',f:r=>{const s=sev2(r.bp);return `<span class="sev ${s[1]}">${s[0]}</span>`}}];
   const t=rows.reduce((a,r)=>{a.tot+=r.tot;a.br+=r.br;a.d+=r.days;return a},{tot:0,br:0,d:0});
   $('page').innerHTML=`<div class="cards">${card('Critical sellers',fmt(rows.length),'r')}${card('Total units',fmt(t.tot))}${card('Breach units',fmt(t.br),'r')}${card('Avg breach %',pct(t.br,t.tot),'r')}${card('Avg breach days',rows.length?(t.d/rows.length).toFixed(1):'0')}</div>
   <div class="filters"><input type="text" id="q" placeholder="Search seller..." value="${esc(st.q)}"><select id="sv"><option value="">All Severities</option>${['High','Medium','Low'].map(x=>`<option${st.sev===x?' selected':''}>${x}</option>`).join('')}</select><button class="b" id="ex">Export CSV</button><span class="note">Critical = breached on 15+ dispatch dates. Severity by breach %: High over 30%, Medium 10-30%, Low under 10%.</span></div>${table(cols,shown)}`;
@@ -302,9 +306,9 @@ function pCritical(){
 function pPH(){
   const D=DB,st=S.ph,a=agg(D.ph,D.phs.length),ds=distinct(D.ph,D.phs.length,false),db=distinct(D.ph,D.phs.length,true);let rows=[];const q=st.q.toLowerCase();
   for(let i=0;i<D.phs.length;i++){ if(a[i*M]<=0)continue; if(q&&!D.phs[i].toLowerCase().includes(q))continue;
-    rows.push({n:D.phs[i],tot:a[i*M],br:a[i*M+1],bp:pn(a[i*M+1],a[i*M]),rb:a[i*M+2],re:a[i*M+3],sl:ds[i],bs:db[i],bsp:pn(db[i],ds[i])});}
+    rows.push({n:D.phs[i],tot:a[i*M],br:a[i*M+1],bp:pn(a[i*M+1],a[i*M]),rb:a[i*M+2],re:a[i*M+3],dl:a[i*M+15],dd:a[i*M+14],sl:ds[i],bs:db[i],bsp:pn(db[i],ds[i])});}
   sortRows(rows,st);
-  const cols=[{k:'n',h:'PH Name',l:1,f:r=>esc(r.n)},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'rb',h:'RBND Units'},{k:'re',h:'Reattempt Units'},{k:'sl',h:'Total Sellers'},{k:'bs',h:'Breach Sellers'},{k:'bsp',h:'Breach Seller %',f:r=>r.bsp.toFixed(1)+'%',x:r=>r.bsp.toFixed(2)}];
+  const cols=[{k:'n',h:'PH Name',l:1,f:r=>esc(r.n)},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'dd',h:'DDNP (est.)'},{k:'rb',h:'RBND Units'},{k:'re',h:'Reattempt Units'},{k:'dl',h:'Delay dispatch'},{k:'sl',h:'Total Sellers'},{k:'bs',h:'Breach Sellers'},{k:'bsp',h:'Breach Seller %',f:r=>r.bsp.toFixed(1)+'%',x:r=>r.bsp.toFixed(2)}];
   $('page').innerHTML=`<div class="filters"><input type="text" id="q" placeholder="Search PH..." value="${esc(st.q)}"><button class="b" id="ex">Export CSV</button><span class="note">${fmt(rows.length)} PHs. Large rows use large_ph_name, Non-Large rows use ekl_nonlarge_ph_name.</span></div>${table(cols,rows.slice(0,1000))}`;
   $('q').oninput=e=>{st.q=e.target.value;pPH();keepFocus()};
   $('ex').onclick=()=>exportCSV('ph_breach',cols,rows);bindTable('ph',pPH);
@@ -312,14 +316,14 @@ function pPH(){
 // ---- Daily ----
 function pDay(){
   const D=DB,a=agg(D.date,D.dates.length),ds=distinct(D.date,D.dates.length,false),db=distinct(D.date,D.dates.length,true);const rows=[];
-  for(let i=0;i<D.dates.length;i++)rows.push({i,date:D.dates[i],wk:D.weeks[i],tot:a[i*M],br:a[i*M+1],bp:pn(a[i*M+1],a[i*M]),rb:a[i*M+2],re:a[i*M+3],sl:ds[i],bs:db[i]});
+  for(let i=0;i<D.dates.length;i++)rows.push({i,date:D.dates[i],wk:D.weeks[i],tot:a[i*M],br:a[i*M+1],bp:pn(a[i*M+1],a[i*M]),rb:a[i*M+2],re:a[i*M+3],dl:a[i*M+15],sl:ds[i],bs:db[i]});
   const act=rows.filter(r=>r.tot>0),T=act.reduce((s,r)=>({tot:s.tot+r.tot,br:s.br+r.br}),{tot:0,br:0}),peak=act.reduce((b,r)=>r.br>(b?b.br:-1)?r:b,null);
   const mx=Math.max(1,...rows.map(r=>r.br)),mp=Math.max(1,...rows.map(r=>r.bp));
-  const bars=`<div class="vbars">${rows.map(r=>`<div class="vb" title="${r.date}: ${fmt(r.br)} breach units"><div class="st" style="height:${r.br/mx*100}%"><div class="s2" style="height:${r.br?r.re/r.br*100:0}%"></div><div class="s1" style="height:${r.br?r.rb/r.br*100:0}%"></div></div></div>`).join('')}</div><div class="vlab">${rows.map(r=>`<span>${r.date.slice(5)}</span>`).join('')}</div>`;
+  const bars=`<div class="vbars">${rows.map(r=>`<div class="vb" title="${r.date}: ${fmt(r.br)} breach units"><div class="st" style="height:${r.br/mx*100}%"><div class="s2" style="height:${r.br?(r.br-r.rb)/r.br*100:0}%"></div><div class="s1" style="height:${r.br?r.rb/r.br*100:0}%"></div></div></div>`).join('')}</div><div class="vlab">${rows.map(r=>`<span>${r.date.slice(5)}</span>`).join('')}</div>`;
   const bpb=`<div class="vbars">${rows.map(r=>`<div class="vb" title="${r.date}: ${r.bp.toFixed(1)}%"><div class="st" style="height:${r.bp/mp*100}%"><div class="s3" style="height:100%"></div></div></div>`).join('')}</div><div class="vlab">${rows.map(r=>`<span>${r.bp.toFixed(0)}%</span>`).join('')}</div>`;
-  const cols=[{k:'date',h:'Date',l:1},{k:'wk',h:'Week',f:r=>r.wk},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'sl',h:'Sellers'},{k:'bs',h:'Breach Sellers'}];
+  const cols=[{k:'date',h:'Date',l:1},{k:'wk',h:'Week',f:r=>r.wk},{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'bp',h:'Breach %',f:bpf,x:r=>r.bp.toFixed(2)},{k:'rb',h:'RBND'},{k:'re',h:'Reattempt'},{k:'dl',h:'Delay dispatch'},{k:'sl',h:'Sellers'},{k:'bs',h:'Breach Sellers'}];
   $('page').innerHTML=`<div class="cards">${card('Dates',act.length)}${card('Total units',fmt(T.tot))}${card('Breach units',fmt(T.br),'r')}${card('Avg daily breach %',pct(T.br,T.tot),'r')}${card('Peak breach day',peak?peak.date.slice(5)+' ('+fmt(peak.br)+')':'-','o')}${card('RBND units',fmt(act.reduce((s,r)=>s+r.rb,0)),'o')}</div>
-  <div class="grid2"><div class="panel"><h3>Daily breach units</h3><div class="legend"><span><i class="s1"></i>RBND</span><span><i class="s2"></i>Reattempt</span></div>${bars}</div>
+  <div class="grid2"><div class="panel"><h3>Daily breach units</h3><div class="legend"><span><i class="s1"></i>RBND</span><span><i class="s2"></i>Reattempt</span><span><i class="s5"></i>Delay dispatch</span></div>${bars}</div>
   <div class="panel"><h3>Daily breach % (label = %)</h3>${bpb}</div></div>
   <div style="display:flex;gap:8px;margin-bottom:8px"><button class="b" id="ex">Export CSV</button></div>${table(cols,act.slice().reverse())}`;
   $('ex').onclick=()=>exportCSV('daily_breach',cols,rows);
@@ -330,16 +334,16 @@ function pLnl(){
   const a=agg(src[0],src[1].length);let rows=[];const q=st.q.toLowerCase();
   for(let i=0;i<src[1].length;i++){ if(a[i*M]<=0)continue;const k=src[1][i],n2=st.dim==='seller'?sname(k):'';
     if(q&&!(k.toLowerCase().includes(q)||n2.toLowerCase().includes(q)))continue;
-    rows.push({n:k,nm:n2,lb:a[i*M+12],lr:a[i*M+6],la:a[i*M+7],lt:a[i*M+4],lp:pn(a[i*M+4],a[i*M+12]),nb:a[i*M+13],nr:a[i*M+8],na:a[i*M+9],nt:a[i*M+5],np:pn(a[i*M+5],a[i*M+13]),tot:a[i*M+1]});}
+    rows.push({n:k,nm:n2,lb:a[i*M+12],lr:a[i*M+6],la:a[i*M+7],ld:a[i*M+16],lt:a[i*M+4],lp:pn(a[i*M+4],a[i*M+12]),nb:a[i*M+13],nr:a[i*M+8],na:a[i*M+9],nd:a[i*M+17],nt:a[i*M+5],np:pn(a[i*M+5],a[i*M+13]),tot:a[i*M+1]});}
   sortRows(rows,st);
   const lab={bu:'Business Unit',seller:'Seller ID',ph:'PH'}[st.dim];
   const cols=[{k:'n',h:lab,l:1,f:r=>esc(r.n)}].concat(st.dim==='seller'?[{k:'nm',h:'Seller name',l:1,f:r=>r.nm?esc(r.nm):'<span style="color:#9ca3af">(not in mapping)</span>'}]:[]).concat([
-    {k:'lb',h:'Large Base Units',cls:'gL'},{k:'lr',h:'Large RBND',cls:'gL'},{k:'la',h:'Large Reattempt',cls:'gL'},{k:'lt',h:'Large Breach',cls:'gL'},{k:'lp',h:'Large Breach %',cls:'gL',f:r=>r.lp.toFixed(1)+'%',x:r=>r.lp.toFixed(2)},
-    {k:'nb',h:'Non-Large Base Units',cls:'gN'},{k:'nr',h:'Non-Large RBND',cls:'gN'},{k:'na',h:'Non-Large Reattempt',cls:'gN'},{k:'nt',h:'Non-Large Breach',cls:'gN'},{k:'np',h:'Non-Large Breach %',cls:'gN',f:r=>r.np.toFixed(1)+'%',x:r=>r.np.toFixed(2)},{k:'tot',h:'All Breach'}]);
-  const tt=rows.reduce((s,r)=>{['lb','lr','la','lt','nb','nr','na','nt','tot'].forEach(k=>s[k]+=r[k]);return s},{lb:0,lr:0,la:0,lt:0,nb:0,nr:0,na:0,nt:0,tot:0});
+    {k:'lb',h:'Large Base Units',cls:'gL'},{k:'lr',h:'Large RBND',cls:'gL'},{k:'la',h:'Large Reattempt',cls:'gL'},{k:'ld',h:'Large Delay',cls:'gL'},{k:'lt',h:'Large Breach',cls:'gL'},{k:'lp',h:'Large Breach %',cls:'gL',f:r=>r.lp.toFixed(1)+'%',x:r=>r.lp.toFixed(2)},
+    {k:'nb',h:'Non-Large Base Units',cls:'gN'},{k:'nr',h:'Non-Large RBND',cls:'gN'},{k:'na',h:'Non-Large Reattempt',cls:'gN'},{k:'nd',h:'Non-Large Delay',cls:'gN'},{k:'nt',h:'Non-Large Breach',cls:'gN'},{k:'np',h:'Non-Large Breach %',cls:'gN',f:r=>r.np.toFixed(1)+'%',x:r=>r.np.toFixed(2)},{k:'tot',h:'All Breach'}]);
+  const tt=rows.reduce((s,r)=>{['lb','lr','la','ld','lt','nb','nr','na','nd','nt','tot'].forEach(k=>s[k]+=r[k]);return s},{lb:0,lr:0,la:0,ld:0,lt:0,nb:0,nr:0,na:0,nd:0,nt:0,tot:0});
   $('page').innerHTML=`<div class="cards">${card('Large breach units',fmt(tt.lt),'r')}${card('Large breach %',pct(tt.lt,tt.lb),'r')}${card('Large RBND / Reattempt',fmt(tt.lr)+' / '+fmt(tt.la),'r')}${card('Non-Large breach units',fmt(tt.nt),'g')}${card('Non-Large breach %',pct(tt.nt,tt.nb),'g')}${card('Non-Large RBND / Reattempt',fmt(tt.nr)+' / '+fmt(tt.na),'g')}</div>
   <div class="filters"><select id="dm"><option value="bu">BU level</option><option value="seller">Seller level</option><option value="ph">PH (location) level</option></select>
-  <input type="text" id="q" placeholder="Search..." value="${esc(st.q)}"><button class="b" id="ex">Export CSV</button><span class="note">RBND = reserved, Reattempt = dispatched. Breach % = breach units / non-cancelled units of that Large/Non-Large group.</span></div>${table(cols,rows.slice(0,500))}<div class="note">${rows.length>500?`Showing top 500 of ${fmt(rows.length)}. Use search or Export CSV for all.`:''}</div>`;
+  <input type="text" id="q" placeholder="Search..." value="${esc(st.q)}"><button class="b" id="ex">Export CSV</button><span class="note">RBND Breach = reserved. Reattempt Breach = dispatched, pickup_reattempt, seller issue. Delay dispatch = dispatched, created/out_for_pickup, RTD breach (RTD marked after the dispatch-expected time), no seller holiday. Breach % = breach units / non-cancelled units.</span></div>${table(cols,rows.slice(0,500))}<div class="note">${rows.length>500?`Showing top 500 of ${fmt(rows.length)}. Use search or Export CSV for all.`:''}</div>`;
   $('dm').value=st.dim;
   $('dm').onchange=e=>{st.dim=e.target.value;st.q='';st.sort='tot';st.dir=-1;pLnl()};
   $('q').oninput=e=>{st.q=e.target.value;pLnl();keepFocus()};
@@ -351,7 +355,7 @@ function aggX(key,nk,pred){
   for(let i=0;i<D.n;i++){ if(!MASK[i]||!pred(i))continue;
     const b=(key?key[i]:0)*6,u=D.units[i],c=D.cls[i];
     acc[b]+=u;
-    if(isBreach(c)){acc[b+1]+=u;acc[b+2+c]+=u;if(D.lg[i]===1)acc[b+4]+=u;else if(D.lg[i]===2)acc[b+5]+=u}}
+    if(isBreach(c)){acc[b+1]+=u;acc[b+2+Math.min(c,1)]+=u;if(D.lg[i]===1)acc[b+4]+=u;else if(D.lg[i]===2)acc[b+5]+=u}}
   return acc;
 }
 function distinctX(key,nk,pred,breachOnly){
@@ -361,7 +365,7 @@ function distinctX(key,nk,pred,breachOnly){
   return out;
 }
 const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-Object.assign(S,{drr:{sort:'br',dir:-1,q:''},ek:{sort:'u',dir:-1,q:'',tab:'ph'},tp:{sort:'br',dir:-1,q:'',tab:'ph'}});
+Object.assign(S,{hs:{sort:'dd',dir:-1,q:'',tab:'ph'},drr:{sort:'br',dir:-1,q:''},ek:{sort:'u',dir:-1,q:'',tab:'ph'},tp:{sort:'br',dir:-1,q:'',tab:'ph'}});
 // ---- Overview + OMNI ----
 function pOverview(){
   pOverview0();
@@ -425,6 +429,33 @@ function p3PL(){
   $('ex').onclick=()=>exportCSV('3pl_pendency_'+st.tab,cols,rows);bindTable('tp',p3PL);
 }
 
+
+// ---- Handshake & DDNP ----
+function aggH(key,nk){ // stride 8: base, breach, ddnp, breach by hs class 0..3, expected-pickup-missing flag unused
+  const D=DB,acc=new Float64Array((key?nk:1)*8);
+  for(let i=0;i<D.n;i++){ if(!MASK[i])continue;const b=(key?key[i]:0)*8,u=D.units[i],c=D.cls[i];
+    acc[b]+=u; if(isBreach(c)){acc[b+1]+=u;acc[b+2]+=D.dd[i];acc[b+3+D.hs[i]]+=u}}
+  return acc;
+}
+function pHS(){
+  const D=DB,st=S.hs,T=aggH(null,1);
+  const hsn=['Picked','Not ready (seller)','Not picked (Ekart)','No pickup trip'];
+  const src={ph:[D.ph,D.phs],seller:[D.seller,D.sellers],date:[D.date,D.dates]}[st.tab],a=aggH(src[0],src[1].length);
+  let rows=[];const q=st.q.toLowerCase();
+  for(let i=0;i<src[1].length;i++){ if(a[i*8+1]<=0)continue;const k=src[1][i],n2=st.tab==='seller'?sname(k):'';
+    if(q&&!(k.toLowerCase().includes(q)||n2.toLowerCase().includes(q)))continue;
+    rows.push({n:k,nm:n2,tot:a[i*8],br:a[i*8+1],dd:a[i*8+2],dp:pn(a[i*8+2],a[i*8+1]),h0:a[i*8+3],h1:a[i*8+4],h2:a[i*8+5],h3:a[i*8+6]});}
+  sortRows(rows,st);
+  const cols=[{k:'n',h:{ph:'PH',seller:'Seller ID',date:'Dispatch expected date'}[st.tab],l:1,f:r=>esc(r.n)}].concat(st.tab==='seller'?[{k:'nm',h:'Seller name',l:1,f:r=>r.nm?esc(r.nm):'<span style="color:#9ca3af">(not in mapping)</span>'}]:[]).concat([{k:'tot',h:'Total Units'},{k:'br',h:'Breach Units'},{k:'dd',h:'DDNP (est.)',f:r=>fmt(r.dd),x:r=>r.dd.toFixed(1)},{k:'dp',h:'DDNP % of breach',f:r=>r.dp.toFixed(1)+'%',x:r=>r.dp.toFixed(2)},{k:'h0',h:'Breach: Picked'},{k:'h1',h:'Breach: Not ready (seller)'},{k:'h2',h:'Breach: Not picked (Ekart)'},{k:'h3',h:'Breach: No pickup trip'}]);
+  const hasHS=D.hs.some(x=>x>0);
+  $('page').innerHTML=`<div class="cards">${card('Breach units',fmt(T[1]),'r')}${card('DDNP units (est.)',fmt(T[2]),'r')}${card('DDNP % of breach',pct(T[2],T[1]),'r')}${card('Breach: Picked',fmt(T[3]))}${card('Breach: Not ready (seller)',fmt(T[4]),'o')}${card('Breach: Not picked (Ekart)',fmt(T[5]),'o')}${card('Breach: No pickup trip',fmt(T[6]),'o')}</div>
+  <div class="filters"><select id="tb"><option value="ph">By PH</option><option value="seller">By seller</option><option value="date">By date</option></select><input type="text" id="q" placeholder="Search..." value="${esc(st.q)}"><button class="b" id="ex">Export CSV</button>
+  <span class="note">${hasHS?'DDNP (Dispatch Delay due to Non-Pickup, estimated) = breach units x share of expected pickup units not picked at that seller location on the dispatch-by date (1 if no valid pickup trip). Handshake = PICKUP trip with GENUINE attempt, matched on location id + dispatch expected date.':'This file has no handshake columns. Upload the summary made by step2_dashboard_summary.py.'}</span></div>${table(cols,rows.slice(0,500))}`;
+  $('tb').value=st.tab;$('tb').onchange=e=>{st.tab=e.target.value;st.q='';st.sort='dd';st.dir=-1;pHS()};
+  $('q').oninput=e=>{st.q=e.target.value;pHS();keepFocus()};
+  $('ex').onclick=()=>exportCSV('handshake_ddnp_'+st.tab,cols,rows);bindTable('hs',pHS);
+}
+
 // ---- boot ----
 async function start(file){
   $('prog').textContent='Reading...';
@@ -433,7 +464,7 @@ async function start(file){
   catch(e){$('prog').textContent='Error: '+e.message;return}
   if(!DB.n){$('prog').textContent='No rows found in the file.';return}
   DB.sellerOmni=new Uint8Array(DB.sellers.length);for(let i=0;i<DB.n;i++)if(DB.omni[i])DB.sellerOmni[DB.seller[i]]=1;
-  F={week:'',month:'',date:'',ph:'',type:'',large:'',bu:'',iss:'',omni:''};
+  F={week:'',month:'',date:'',ph:'',type:'',large:'',bu:'',iss:'',omni:'',hs:''};
   $('drop').style.display='none';$('app').style.display='block';$('nav').style.display='flex';$('reset').style.display='';
   drawFilters();refresh();
 }
